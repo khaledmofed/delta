@@ -24,6 +24,15 @@ final class AwnicMapper
     /** REGISTERED_LOCATION code of Dubai (AWNIC master: 01 Abu Dhabi, 02 Dubai, ...). */
     public const AWNIC_DUBAI = '02';
 
+    /**
+     * Body type names in motorADVechicleDescription -> label in the VEHICLE_BODY_TYPE master (UAT 1-Dec-2026:
+     * the description says "SEDAN", the master calls it "Saloon"). Names not listed must match the master exactly.
+     */
+    public const BODY_TYPE_ALIASES = [
+        'SEDAN' => 'Saloon', 'SALOON' => 'Saloon', 'SUV' => '4WD', '4X4' => '4WD', 'HATCHBACK' => 'Hatchback',
+        'COUPE' => 'Coupe', 'CONVERTIBLE' => 'Convertible', 'PICKUP' => 'Pickup', 'PICK UP' => 'Pickup', 'VAN' => 'Van',
+    ];
+
     /** PLATE_CATEGORY 001 = Private. */
     public const PLATE_PRIVATE = '001';
 

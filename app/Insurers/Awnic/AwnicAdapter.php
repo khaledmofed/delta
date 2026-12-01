@@ -126,8 +126,9 @@ class AwnicAdapter implements InsurerAdapter
         }
         $out = AwnicMapper::vehicleFromDescription($row);
         if (isset($out['bodyTypeName'])) {
+            $name = AwnicMapper::BODY_TYPE_ALIASES[strtoupper(trim($out['bodyTypeName']))] ?? trim($out['bodyTypeName']);
             $code = InsurerCode::where('insurer', 'awnic')->where('type', 'vehicle_body_type')->whereNull('parent')
-                ->get(['code', 'label'])->first(fn ($c) => strcasecmp(trim($c->label), trim($out['bodyTypeName'])) === 0)?->code;
+                ->get(['code', 'label'])->first(fn ($c) => strcasecmp(trim($c->label), $name) === 0)?->code;
             if ($code) {
                 $out['bodyType'] = $code;
             }

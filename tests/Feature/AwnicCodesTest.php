@@ -94,7 +94,7 @@ class AwnicCodesTest extends TestCase
     public function test_checkout_fills_vehicle_fields_from_awnic_and_returns_the_payment_link(): void
     {
         foreach ([['nationality', '1060', ['102']], ['registered_location', '05', ['02']], ['vehicle_body_type', '360', null]] as [$type, $code, $din]) {
-            InsurerCode::create(['insurer' => 'awnic', 'type' => $type, 'code' => $code, 'label' => $type === 'vehicle_body_type' ? 'Sedan' : $code, 'meta' => $din ? ['din' => $din] : null]);
+            InsurerCode::create(['insurer' => 'awnic', 'type' => $type, 'code' => $code, 'label' => $type === 'vehicle_body_type' ? 'Saloon' : $code, 'meta' => $din ? ['din' => $din] : null]);
         }
         Http::fake([
             'awnic.test/API/motor/motorADVechicleDescription' => Http::response(['isSuccess' => 'Y', 'vehicleDetails' => [
