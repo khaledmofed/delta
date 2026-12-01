@@ -150,20 +150,43 @@ final class CodeMatcher
         return trim(preg_replace('/\s+/', ' ', $n));
     }
 
+    /** Second-pass key: also without "M/s." and the words bank / banking / the ("Emirates NBD Bank" = "EMIRATES NBD"). */
+    public static function bankKey(string $s): string
+    {
+        return trim(preg_replace(['/^m s /', '/\b(bank|banking|the)\b/', '/\s+/'], ['', '', ' '], self::bankName($s)));
+    }
+
     /**
-     * Banks by name, ignoring legal forms (P.S.C, PJSC, K.S.C., PLC, ...). Only equal names match.
+     * UAE banks spelt differently by the insurer (checked by hand, UAT masters 1-Dec-2026):
+     * insurer bank key => DIN bank key.
+     */
+    public const BANK_ALIASES = [
+        'citi' => 'citibank',
+        'national of fujarah' => 'national of fujairah',               // insurer typo
+        'national of ras al khaima' => 'national ras al khaimah',
+        'national of ras al khaimah' => 'national ras al khaimah',
+        'al hilal islamic' => 'al hilal',
+        'mashreq islamic' => 'mashreq alislami',
+    ];
+
+    /**
+     * Banks by name: legal forms ignored (P.S.C, PJSC, K.S.C., PLC, ...), then a second pass without "M/s." and the
+     * word "bank", then the hand-checked aliases. Different banks with similar names never match.
      *
      * @return array{map: array<string, list<string>>, unmatched: list<string>}
      */
     public static function banks(array $din, array $other): array
     {
-        $index = [];
+        $exact = $loose = [];
         foreach ($din as $code => $label) {
-            $index[self::bankName($label)][] = (string) $code;
+            $exact[self::bankName($label)][] = (string) $code;
+            $loose[self::bankKey($label)][] = (string) $code;
         }
         $map = $unmatched = [];
         foreach ($other as $code => $label) {
-            if ($hits = $index[self::bankName($label)] ?? []) {
+            $key = self::bankKey($label);
+            $hits = $exact[self::bankName($label)] ?? ($key !== '' ? ($loose[$key] ?? $loose[self::BANK_ALIASES[$key] ?? "\0"] ?? []) : []);
+            if ($hits) {
                 $map[(string) $code] = $hits;
             } else {
                 $unmatched[] = (string) $code;

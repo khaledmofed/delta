@@ -40,6 +40,13 @@ class CodeMatcherTest extends TestCase
             ['108' => 'Abu Dhabi Commercial Bank', '200' => 'Wio Bank P.J.S.C', '105' => 'Al Ahli Bank of Kuwait K.S.C.', '300' => 'Emirates Islamic Bank']);
         $this->assertSame(['108' => ['102'], '200' => ['1007'], '105' => ['104']], $r['map']);
         $this->assertSame(['300'], $r['unmatched']);   // different bank: never matched by a similar name
+
+        // Second pass and hand-checked aliases (names as in the UAT masters).
+        $r = CodeMatcher::banks(['177' => 'EMIRATES NBD', '153' => 'NATIONAL BANK OF DUBAI', '50' => 'CITIBANK', '51' => 'NATIONAL BANK OF FUJAIRAH', '52' => 'NATIONAL BANK-RAS AL KHAIMAH', '53' => 'AL HILAL BANK'],
+            ['323' => 'Emirates NBD Bank', '160' => 'M/s. National Bank of Dubai', '131' => 'Citi Bank', '201' => 'National Bank Of Fujarah',
+                '176' => 'National Bank of Ras Al-Khaima', '255' => 'Al Hilal Islamic Bank', '901' => 'National Bank of Sharjah']);
+        $this->assertSame(['323' => ['177'], '160' => ['153'], '131' => ['50'], '201' => ['51'], '176' => ['52'], '255' => ['53']], $r['map']);
+        $this->assertSame(['901'], $r['unmatched']);
     }
 
     public function test_emirates_by_name_even_when_codes_differ(): void
