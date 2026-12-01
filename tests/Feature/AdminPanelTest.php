@@ -157,6 +157,31 @@ class AdminPanelTest extends TestCase
         $this->post(route('admin.insurers.toggle', 'nope'), ['enabled' => '1'])->assertNotFound();
     }
 
+    public function test_providers_page_tells_not_configured_from_disabled(): void
+    {
+        $this->actingAs($this->staff());
+        // DIN: credentials + enabled. AWNIC: credentials set but AWNIC_ENABLED=false. QIC: no credentials.
+        config(['insurers.providers.din.username' => 'u', 'insurers.providers.din.password' => 'p',
+            'insurers.providers.awnic.enabled' => false, 'insurers.providers.awnic.partner_id' => 'TESTPARTNER',
+            'insurers.providers.awnic.api_key' => 'k', 'insurers.providers.awnic.customer_code' => '100001',
+            'insurers.providers.qic.enabled' => false, 'insurers.providers.qic.username' => null, 'insurers.providers.qic.password' => null]);
+        $this->app->forgetInstance(InsurerManager::class);
+
+        $html = $this->get(route('admin.insurers'))->assertOk()->getContent();
+        $card = fn (string $name) => \Illuminate\Support\Str::before(\Illuminate\Support\Str::after($html, '>'.$name.'</h3>'), '<div class="card-d">');
+        $this->assertStringContainsString('Disabled', $card('Al Wathba Insurance'));
+        $this->assertStringNotContainsString('Not configured', $card('Al Wathba Insurance'));
+        $this->assertStringContainsString('Turned off in .env (AWNIC_ENABLED=false)', $card('Al Wathba Insurance'));
+        $this->assertStringContainsString('Not configured', $card('QIC Insurance'));
+        $this->assertStringContainsString('Credentials missing in .env (QIC_…)', $card('QIC Insurance'));
+
+        $this->assertMatchesRegularExpression('#'.preg_quote(route('admin.insurers.test', 'awnic'), '#').'">.{0,250}<button class="btn-d sm" >#s', $html);   // testable while off
+        $this->assertMatchesRegularExpression('#'.preg_quote(route('admin.insurers.test', 'qic'), '#').'">.{0,250}<button class="btn-d sm" disabled>#s', $html);
+        $this->post(route('admin.insurers.test', 'qic'))->assertSessionHas('toast', 'QIC Insurance has no credentials in .env — nothing to test.');
+        $this->post(route('admin.insurers.toggle', 'awnic'), ['enabled' => '1'])
+            ->assertSessionHas('toast', 'Al Wathba Insurance is turned off in .env (AWNIC_ENABLED=false) — it cannot be enabled here.');
+    }
+
     public function test_connection_test_calls_the_insurer(): void
     {
         Http::fake(['*/api/v1/User/Auth' => Http::response(['statusId' => '8029', 'status' => 1, 'data' => str_repeat('t', 385)])]);

@@ -42,10 +42,26 @@ class InsurerManager
         return $out;
     }
 
-    /** Whether .env enables the insurer (the admin switch cannot turn on an insurer without credentials). */
+    /** Whether .env enables the insurer (*_ENABLED=true). The admin switch cannot turn on an insurer that .env keeps off. */
     public function configured(string $code): bool
     {
         return (bool) ($this->providers[$code]['enabled'] ?? false);
+    }
+
+    /** Whether every credential listed in config/insurers.php `credentials` is set in .env (whether enabled or not). */
+    public function hasCredentials(string $code): bool
+    {
+        $cfg = $this->providers[$code] ?? null;
+        if (! $cfg) {
+            return false;
+        }
+        foreach ($cfg['credentials'] ?? [] as $key) {
+            if (($cfg[$key] ?? null) === null || trim((string) $cfg[$key]) === '') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return list<string> insurer codes switched off in the admin panel */

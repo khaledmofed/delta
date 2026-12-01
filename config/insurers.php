@@ -26,6 +26,8 @@ return [
             'claims_phone' => env('DIN_CLAIMS_PHONE'),
             // JWT lifetime is not documented by DIN; refresh conservatively.
             'token_ttl_minutes' => 20,
+            // .env values that must be set before this insurer can be used (admin panel: Not configured / Disabled).
+            'credentials' => ['username', 'password'],
         ],
 
         'awnic' => [
@@ -42,6 +44,7 @@ return [
             'claims_phone' => env('AWNIC_CLAIMS_PHONE'),
             'product_code' => '9018',
             'quote_process_by' => 'Delta Insurance',   // AWNIC quoteProcessBy: max 20 characters
+            'credentials' => ['partner_id', 'api_key', 'customer_code'],
         ],
 
         // QIC (Qatar Insurance – UAE) — Motor API by Anoud Technologies. HTTP Basic auth, company 002 = Dubai.
@@ -60,6 +63,7 @@ return [
             // sendPayLink: QIC user id + user type for the payment link (TO CONFIRM with QIC — see CONTEXT.md).
             'pay_user_id' => env('QIC_PAY_USER_ID'),
             'user_type' => env('QIC_USER_TYPE', 'A'),
+            'credentials' => ['username', 'password'],
         ],
 
     ],

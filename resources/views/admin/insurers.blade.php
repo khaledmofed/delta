@@ -23,11 +23,12 @@
       <div><small>Calls (24 h)</small><b>{{ $h['calls'] }}{{ $h['success_rate'] !== null ? ' · '.$h['success_rate'].'% OK' : '' }}</b></div>
       <div><small>Avg response</small><b>{{ $h['avg_ms'] !== null ? number_format($h['avg_ms']).' ms' : '—' }}</b></div>
       <div><small>Last call</small><b>{{ UI::dt($h['last_call']) }}</b></div>
-      <div><small>Health</small><b>{{ UI::pill($h['health'], match ($h['health']) { 'off' => $h['configured'] ? 'Disabled' : 'Not configured', 'no_traffic' => 'No calls yet', default => null }) }}</b></div>
+      <div><small>Status</small><b>{{ UI::pill($h['health'], match ($h['health']) { 'off' => $h['state'], 'no_traffic' => 'No calls yet', default => null }) }}</b></div>
     </div>
-    @if (! $h['configured'])<div class="note-d warn mt-2"><i class="fal fa-circle-info"></i><div>Not enabled in <span class="mono">.env</span> ({{ strtoupper($h['code']) }}_ENABLED / credentials). It cannot be switched on from here.</div></div>@endif
+    @if ($h['state_reason'])<div class="note-d {{ $h['credentials'] ? '' : 'warn' }} mt-2"><i class="fal fa-circle-info"></i><div>{{ $h['state_reason'] }}@if ($h['credentials'] && ! $h['configured']) It cannot be switched on from here.@endif</div></div>@endif
     <div class="row-flex mt-3">
-      @can('providers.update')<form method="post" action="{{ route('admin.insurers.test', $h['code']) }}">@csrf<button class="btn-d sm" @disabled(! $h['configured'])><i class="far fa-plug"></i> Test connection</button></form>@endcan
+      {{-- The connection test works with credentials only: useful before switching an insurer on. --}}
+      @can('providers.update')<form method="post" action="{{ route('admin.insurers.test', $h['code']) }}">@csrf<button class="btn-d sm" @disabled(! $h['credentials'])><i class="far fa-plug"></i> Test connection</button></form>@endcan
       @can('api_logs.view')<a class="btn-d sm ghost" href="{{ route('admin.api-logs', ['insurer' => $h['code']]) }}">Logs</a>@endcan
     </div>
   </div>

@@ -19,14 +19,26 @@ final class InsurerHealth
             $logs = ApiLog::where('insurer', $code)->where('created_at', '>=', $since)->get(['http_status', 'error', 'duration_ms', 'created_at']);
             $ok = $logs->filter(fn ($l) => ! $l->error && $l->http_status >= 200 && $l->http_status < 300)->count();
             $calls = $logs->count();
-            $configured = $manager->configured($code);
+            $configured = $manager->configured($code);          // *_ENABLED=true in .env
+            $credentials = $manager->hasCredentials($code);     // every credential set in .env
             $switchedOn = (bool) ($rows[$code] ?? true);
             $rate = $calls ? round($ok / $calls * 100, 1) : null;
+            $prefix = strtoupper($code);
+            // One status for the panel: Not configured (credentials missing) / Disabled (off in .env or in the panel).
+            [$state, $reason] = match (true) {
+                ! $credentials => ['Not configured', "Credentials missing in .env ({$prefix}_…)."],
+                ! $configured => ['Disabled', "Turned off in .env ({$prefix}_ENABLED=false). Credentials are set; switch it on in .env when ready."],
+                ! $switchedOn => ['Disabled', 'Switched off here in the admin panel.'],
+                default => ['Enabled', null],
+            };
             $out[$code] = [
                 'code' => $code,
                 'name' => $cfg['name'],
                 'cfg' => $cfg,
                 'configured' => $configured,
+                'credentials' => $credentials,
+                'state' => $state,
+                'state_reason' => $reason,
                 'enabled' => $configured && $switchedOn,
                 'switched_on' => $switchedOn,
                 'calls' => $calls,

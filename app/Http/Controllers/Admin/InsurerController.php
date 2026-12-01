@@ -42,7 +42,11 @@ class InsurerController extends Controller
         abort_unless(array_key_exists($code, config('insurers.providers', [])), 404);
         $on = $request->boolean('enabled');
         if ($on && ! $manager->configured($code)) {
-            return back()->with('toast', config("insurers.providers.{$code}.name").' has no credentials in .env — it cannot be enabled here.');
+            $name = config("insurers.providers.{$code}.name");
+
+            return back()->with('toast', $manager->hasCredentials($code)
+                ? "{$name} is turned off in .env (".strtoupper($code).'_ENABLED=false) — it cannot be enabled here.'
+                : "{$name} has no credentials in .env — it cannot be enabled here.");
         }
 
         $insurer = Insurer::firstOrNew(['code' => $code], ['name' => config("insurers.providers.{$code}.name"), 'environment' => 'uat', 'logo' => "images/insurers/{$code}.png"]);
@@ -57,6 +61,9 @@ class InsurerController extends Controller
     public function test(string $code, InsurerManager $manager)
     {
         abort_unless(array_key_exists($code, config('insurers.providers', [])), 404);
+        if (! $manager->hasCredentials($code)) {
+            return back()->with('toast', config("insurers.providers.{$code}.name").' has no credentials in .env — nothing to test.');
+        }
         $res = $manager->get($code)->ping();
         Audit::log('insurer.test_connection', Insurer::where('code', $code)->first(), after: ['ok' => $res['ok']]);
 
