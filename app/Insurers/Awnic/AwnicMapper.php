@@ -274,11 +274,21 @@ final class AwnicMapper
             return new CheckoutResult(false, errorCode: $c, errorMessage: $m, raw: $json);
         }
         $info = $json['motorPolicyInfo'] ?? [];
+        // UAT answer (1-Dec-2026): {"payURL": ".../register.jsp?qNo=AQ/QM/2026/...", "quoteRefNo": "AQ/QM/2026/...", "premiumAmt": "2047.5"}
+        $url = $json['payURL'] ?? $json['paymentUrl'] ?? $info['payURL'] ?? $info['paymentUrl'] ?? null;
+        $quoteNo = $json['quoteRefNo'] ?? $json['awnicQuoteNo'] ?? $info['awnicQuoteNo'] ?? $info['quoteNo'] ?? null;
+        if (! $url) {
+            return new CheckoutResult(false, insurerQuoteNo: $quoteNo, errorCode: 'NO_PAYMENT_URL', errorMessage: 'AWNIC accepted the policy request but returned no payment link.', raw: $json);
+        }
+        $total = is_numeric($json['premiumAmt'] ?? null) ? round((float) $json['premiumAmt'], 2) : null;   // incl. VAT
 
         return new CheckoutResult(
             ok: true,
-            paymentUrl: $json['paymentUrl'] ?? $info['paymentUrl'] ?? null,
-            insurerQuoteNo: $json['awnicQuoteNo'] ?? $info['awnicQuoteNo'] ?? $info['quoteNo'] ?? null,
+            paymentUrl: (string) $url,
+            insurerQuoteNo: $quoteNo,
+            premium: $total !== null ? round($total / 1.05, 2) : null,
+            vat: $total !== null ? round($total - $total / 1.05, 2) : null,
+            total: $total,
             raw: $json,
         );
     }

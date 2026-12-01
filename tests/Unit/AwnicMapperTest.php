@@ -148,6 +148,21 @@ class AwnicMapperTest extends TestCase
             $this->offer(), [], 'DLTEST0004', self::CFG, $this->checkoutTranslate());
     }
 
+    /** Real UAT answer of initializePolicyGeneration (1-Dec-2026). */
+    public function test_checkout_reads_the_uat_answer(): void
+    {
+        $res = AwnicMapper::checkout(['payURL' => 'https://mobile-uat.awnic.test/PG/register.jsp?qNo=AQ/QM/2026/1', 'errorList' => null,
+            'isSuccess' => 'Y', 'premiumAmt' => '2047.5', 'quoteRefNo' => 'AQ/QM/2026/1']);
+        $this->assertTrue($res->ok);
+        $this->assertSame('https://mobile-uat.awnic.test/PG/register.jsp?qNo=AQ/QM/2026/1', $res->paymentUrl);
+        $this->assertSame('AQ/QM/2026/1', $res->insurerQuoteNo);
+        $this->assertSame([1950.0, 97.5, 2047.5], [$res->premium, $res->vat, $res->total]);
+
+        $noLink = AwnicMapper::checkout(['isSuccess' => 'Y', 'quoteRefNo' => 'AQ/QM/2026/2']);   // success without a link is not a success
+        $this->assertFalse($noLink->ok);
+        $this->assertSame('NO_PAYMENT_URL', $noLink->errorCode);
+    }
+
     public function test_vehicle_fields_from_awnic_description(): void
     {
         $this->assertSame(['noOfCylinderCode' => '104', 'seatingCapacity' => '5', 'bodyTypeName' => 'SEDAN'],

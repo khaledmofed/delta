@@ -101,7 +101,7 @@ class AwnicCodesTest extends TestCase
                 ['spec' => 'LIMITED', 'specId' => 'BY401553', 'noOfCyls' => '6', 'seats' => '5', 'bodyType' => 'SEDAN'],
                 ['spec' => 'GLE', 'specId' => 'BY401092', 'noOfCyls' => '4', 'seats' => '5', 'bodyType' => 'SEDAN'],
             ]]),
-            'awnic.test/API/motor/initializePolicyGeneration' => Http::response(['isSuccess' => 'Y', 'paymentUrl' => 'https://pay.awnic.test/p/1', 'awnicQuoteNo' => 'AQ/QM/2026/1']),
+            'awnic.test/API/motor/initializePolicyGeneration' => Http::response(['payURL' => 'https://pay.awnic.test/p/1', 'errorList' => null, 'isSuccess' => 'Y', 'premiumAmt' => '2047.5', 'quoteRefNo' => 'AQ/QM/2026/1']),
             'awnic.test/API/motor/finalisePolicyGeneration' => Http::response(['isSuccess' => 'Y', 'motorPolicyInfo' => ['policyNo' => null]]),
         ]);
         $in = DinMapperTest::input(['nationality' => '102', 'emirate' => '02', 'year' => 2022,
