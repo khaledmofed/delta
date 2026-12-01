@@ -177,6 +177,12 @@ class AdminPanelTest extends TestCase
 
         $this->assertMatchesRegularExpression('#'.preg_quote(route('admin.insurers.test', 'awnic'), '#').'">.{0,250}<button class="btn-d sm" >#s', $html);   // testable while off
         $this->assertMatchesRegularExpression('#'.preg_quote(route('admin.insurers.test', 'qic'), '#').'">.{0,250}<button class="btn-d sm" disabled>#s', $html);
+        // Website logo strip table: an insurer without credentials is not "connected".
+        $row = fn (string $name) => \Illuminate\Support\Str::before(\Illuminate\Support\Str::after(\Illuminate\Support\Str::after($html, 'Website logo strip'), '<b>'.$name.'</b>'), '</tr>');
+        $this->assertStringContainsString('Not connected yet', $row('QIC Insurance'));
+        $this->assertStringContainsString('Connected · switched off', $row('Al Wathba Insurance'));
+        $this->assertStringContainsString('Connected · quoting', $row('Dubai Insurance'));
+        $this->assertStringContainsString('Not connected yet', $row('Sukoon Insurance'));
         $this->post(route('admin.insurers.test', 'qic'))->assertSessionHas('toast', 'QIC Insurance has no credentials in .env — nothing to test.');
         $this->post(route('admin.insurers.toggle', 'awnic'), ['enabled' => '1'])
             ->assertSessionHas('toast', 'Al Wathba Insurance is turned off in .env (AWNIC_ENABLED=false) — it cannot be enabled here.');

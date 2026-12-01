@@ -45,7 +45,8 @@
     @else
     <td>{{ \App\Models\Insurer::STATUSES[$w->status] ?? $w->status }}</td><td class="num">{{ $w->sort }}</td>
     @endcan
-    <td>{{ isset($insurers[$w->code]) ? ($insurers[$w->code]['enabled'] ? 'Connected · quoting' : 'Connected · switched off') : 'Not connected yet' }}</td>
+    {{-- "Connected" only when the adapter exists AND its credentials are set (not "Not configured"). --}}
+    <td>{{ ! ($insurers[$w->code]['credentials'] ?? false) ? 'Not connected yet' : ($insurers[$w->code]['enabled'] ? 'Connected · quoting' : 'Connected · switched off') }}</td>
     @can('providers.update')<td><form id="ins-display-{{ $w->code }}" method="post" action="{{ route('admin.insurers.display', $w->code) }}">@csrf<button class="btn-d sm">Save</button></form></td>@endcan
   </tr>
 @endforeach
