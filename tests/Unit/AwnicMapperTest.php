@@ -46,6 +46,33 @@ class AwnicMapperTest extends TestCase
         $this->assertCount(1, AwnicMapper::offers($json, 100000, 'q1', 'comprehensive', 'garage'));
     }
 
+    /** Shape of a real UAT answer (1-Dec-2026): both plans in every answer, all covers listed with Type C / O / N. */
+    public function test_uat_answer_covers_and_excess(): void
+    {
+        $covers = fn (string $plan) => [
+            ['Type' => 'C', 'coverId' => "1_18_{$plan}", 'optedYN' => 'Y', 'premium' => '-', 'coverCode' => '901707', 'coverDesc' => 'Third Party Property Damage'],
+            ['Type' => $plan === '8' ? 'C' : 'N', 'coverId' => "1_20_{$plan}", 'optedYN' => $plan === '8' ? 'Y' : 'N', 'premium' => $plan === '8' ? '-' : '', 'coverCode' => '901600', 'coverDesc' => 'Own Damage cover'],
+            ['Type' => 'N', 'coverId' => "1_30_{$plan}", 'optedYN' => 'N', 'premium' => '', 'coverCode' => '901800', 'coverDesc' => 'Agency repair'],
+            ['Type' => 'O', 'coverId' => "1_40_{$plan}", 'optedYN' => 'N', 'premium' => $plan === '8' ? '125' : '120', 'coverCode' => '901900', 'coverDesc' => $plan === '8' ? 'Hire Car Allowance - Upto 7 days' : 'Personal Accident Cover for Driver'],
+        ];
+        $json = ['isSuccess' => 'Y', 'errorList' => null, 'premiumInfo' => [
+            ['planName' => 'AWNIC Comprehensive Non Agency', 'premiumAmt' => '1950', 'finalPremiumAmt' => '1950', 'finalPremiumVat' => '97.5', 'deductibleAmt' => '500', 'covers' => $covers('8')],
+            ['planName' => 'AWNIC Third Party Limited', 'premiumAmt' => '750', 'finalPremiumAmt' => '750', 'finalPremiumVat' => '37.5', 'deductibleAmt' => '', 'covers' => $covers('21')],
+        ]];
+
+        [$comp] = AwnicMapper::offers($json, 80220, 'rid', 'comprehensive');
+        $this->assertSame(['garage', 2047.5, 500.0], [$comp->repairType, $comp->total, $comp->deductible]);
+        $this->assertSame(['Third Party Property Damage' => 'mandatory', 'Own Damage cover' => 'mandatory', 'Hire Car Allowance - Upto 7 days' => 'optional'],
+            array_column($comp->covers, 'type', 'name'));   // "Agency repair" (N) is not offered as an add-on
+        $this->assertSame(0.0, $comp->covers[0]['premium']);   // "-" = included
+
+        [$tp] = AwnicMapper::offers($json, 80220, 'rid', 'third_party');
+        $this->assertSame(['third_party', 787.5, null], [$tp->coverType, $tp->total, $tp->deductible]);   // "" excess = none
+        $this->assertSame(['Third Party Property Damage' => 'mandatory', 'Personal Accident Cover for Driver' => 'optional'], array_column($tp->covers, 'type', 'name'));
+        $this->assertSame(120.0, $tp->covers[1]['premium']);
+        $this->assertNull(AwnicMapper::coverKind(['Type' => 'N', 'optedYN' => 'N']));
+    }
+
     /** Field names seen on AWNIC UAT (1-Dec-2026): every master type names its fields differently. */
     public function test_master_rows_read_every_master_shape(): void
     {

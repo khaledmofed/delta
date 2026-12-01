@@ -108,7 +108,13 @@ Last updated: 10-Nov-2026.
   - Dates are `dd-MON-yyyy`, for example `12-OCT-1985`.
   - Vehicle-first flow. No documents are needed before pricing.
   - AWNIC has its **own codes**. The DIN → AWNIC mapping goes in `insurer_codes.meta.din`.
-- **Status:** code written but not yet tested. The UAT server IP (89.117.52.13) is whitelisted (26-Nov-2026), but every call returns HTTP 403 `Partner-Id is not available for this user label`: AWNIC must link our Api-Key to Partner-Id `DELTAINS` (asked; AWNIC are checking it as of 26-Nov-2026). `AWNIC_ENABLED=false` until they confirm.
+- **Master data** (`php artisan awnic:sync-masters --vehicles`, then `php artisan awnic:map-din`):
+  - 20 flat lists (nationality 184, registered location 7, bank 108, plate code 44, colour 522, body type 66, makes 160, ...) + models per make (1,699). Years and trims depend on make/model and are looked up live.
+  - Each list names its fields differently: `code`/`name`, `adMakeCode`/`adMakeDesc`, `admodelCode`/`adModelDesc`, `adYearCode`/`yearCode` (code `BY2022`), `vehSpecCode`/`vehSpecDesc` — `AwnicMapper::masterRows()`.
+  - Parameters: models `MAKE_CODE`; years `MAKE_CODE` + `MODEL_CODE`; trims + `YEAR_CODE` (`BY2022`). `motorADVechicleDescription` returns trims with min / avg / max price (sum insured).
+  - **Same code ≠ same meaning**: DIN emirate `02` = Sharjah, AWNIC `02` = Dubai. `awnic:map-din` links by name: emirates 7/7, nationalities 179/184 (Scottish, Welsh, Northern Irish, Chaldean, Korean left unmapped on purpose). Stored as `insurer_codes.meta.din = [DIN codes]` (one AWNIC code can stand for several DIN codes, e.g. India / Indian).
+- **Quote answer** (`motorCalcPremiumAmwaj`): every answer contains all plans (here *AWNIC Comprehensive Non Agency* and *AWNIC Third Party Limited*), no AWNIC quote number at this step. Each plan lists all 24 covers with `Type`: `C` included, `O` optional add-on with a premium, `N` not covered (not shown). `deductibleAmt` is empty for Third Party.
+- **Status (1-Dec-2026):** Partner-Id fixed by AWNIC. From the UAT server: ping OK (23 masters), masters synced and mapped, quotes OK (2022 Toyota Camry GLE, sum insured 80,220: Comprehensive Non Agency 2,047.50 incl. VAT, excess 500; Third Party Limited 787.50). Checkout (`initializePolicyGeneration`) and payment not tested yet. `AWNIC_ENABLED=false` on the website until checkout and payment are confirmed.
 
 ### 3.3 QIC (Qatar Insurance – UAE) — Motor API by Anoud Technologies
 

@@ -77,12 +77,18 @@ final class AwnicMapper
             }
             $premium = (float) ($p['finalPremiumAmt'] ?? $p['premiumAmt'] ?? 0);
             $vat = (float) ($p['finalPremiumVat'] ?? round($premium * 0.05, 2));
-            $covers = array_map(fn ($c) => [
-                'code' => (string) ($c['coverId'] ?? $c['coverCode'] ?? ''),
-                'name' => (string) ($c['coverDesc'] ?? ''),
-                'premium' => (float) ($c['premium'] ?? 0),
-                'type' => (($c['optedYN'] ?? 'Y') === 'Y') ? 'mandatory' : 'optional',
-            ], $p['covers'] ?? []);
+            $covers = [];
+            foreach ($p['covers'] ?? [] as $c) {
+                if (! $kind = self::coverKind($c)) {
+                    continue;   // "N": not covered by this plan (e.g. Own Damage in Third Party) — not an add-on
+                }
+                $covers[] = [
+                    'code' => (string) ($c['coverId'] ?? $c['coverCode'] ?? ''),
+                    'name' => (string) ($c['coverDesc'] ?? ''),
+                    'premium' => is_numeric($c['premium'] ?? null) ? (float) $c['premium'] : 0.0,   // "-" = included
+                    'type' => $kind,
+                ];
+            }
             $out[] = new Offer(
                 insurer: 'awnic',
                 planCode: $name,
@@ -93,7 +99,7 @@ final class AwnicMapper
                 premium: $premium,
                 vat: $vat,
                 total: round($premium + $vat, 2),
-                deductible: isset($p['deductibleAmt']) ? (float) $p['deductibleAmt'] : null,
+                deductible: is_numeric($p['deductibleAmt'] ?? null) ? (float) $p['deductibleAmt'] : null,   // "" for Third Party
                 covers: $covers,
                 insurerRef: $json['quoteNo'] ?? $p['quoteNo'] ?? null,
                 indicative: false,
@@ -225,6 +231,21 @@ final class AwnicMapper
         ]);
 
         return new PolicyStatus(! empty($i['policyNo']) ? PolicyStatus::ISSUED : PolicyStatus::PENDING, policyNo: $i['policyNo'] ?? null, documents: $docs, raw: $i);
+    }
+
+    /**
+     * Cover "Type" in motorCalcPremiumAmwaj (seen on UAT 1-Dec-2026, every plan lists all 24 covers):
+     * C = covered / included (premium "-"), O = optional add-on with a premium, N = not covered by this plan.
+     * Without a Type, fall back to optedYN (Y = included).
+     */
+    public static function coverKind(array $c): ?string
+    {
+        return match (strtoupper((string) ($c['Type'] ?? $c['type'] ?? ''))) {
+            'C' => 'mandatory',
+            'O' => 'optional',
+            'N' => null,
+            default => (($c['optedYN'] ?? 'Y') === 'Y') ? 'mandatory' : 'optional',
+        };
     }
 
     /**
