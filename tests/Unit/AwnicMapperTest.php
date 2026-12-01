@@ -73,6 +73,88 @@ class AwnicMapperTest extends TestCase
         $this->assertNull(AwnicMapper::coverKind(['Type' => 'N', 'optedYN' => 'N']));
     }
 
+    private function checkoutTranslate(): callable
+    {
+        return fn (string $type, string $code) => ['nationality' => ['102' => '1060'], 'emirate' => ['02' => '05', '01' => '02'],
+            'plateCode' => ['A' => '001'], 'bank' => ['102' => '108']][$type][$code] ?? null;
+    }
+
+    private function offer(string $plan = 'AWNIC Comprehensive Non Agency', string $type = 'comprehensive'): \App\Insurers\Data\Offer
+    {
+        return new \App\Insurers\Data\Offer('awnic', $plan, $plan, $type, $type === 'third_party' ? null : 'garage', $type === 'third_party' ? null : 80220.0,
+            1950, 97.5, 2047.5, 500, [
+                ['code' => '901707', 'name' => 'Third Party Property Damage', 'premium' => 0, 'type' => 'mandatory'],
+                ['code' => '901950', 'name' => 'Natural Perils', 'premium' => 50, 'type' => 'optional'],
+                ['code' => '901960', 'name' => 'Hire Car', 'premium' => 125, 'type' => 'optional'],
+            ]);
+    }
+
+    private const CFG = ['customer_code' => '150056', 'product_code' => '9018', 'quote_process_by' => 'Delta Insurance Services Long Name',
+        'success_url' => 'https://delta.test/ok', 'fail_url' => 'https://delta.test/fail'];
+
+    private const VEHICLE = ['makeCode' => 'BY200134', 'modelCode' => 'BY300283', 'specDesc' => 'GLE', 'color' => '414', 'mileage' => '25000', 'occupation' => '210'];
+
+    public function test_partner_quote_no_fits_the_spec(): void
+    {
+        $q = AwnicMapper::partnerQuoteNo('4d7d52d6-f46b-4648-bcba-111945aea03d');
+        $this->assertMatchesRegularExpression('#^[A-Z0-9/]{1,30}$#', $q);   // spec: max 30, [A-Z0-9/]
+        $this->assertSame('DL4D7D52D6F46B4648BCBA111945AE', $q);
+        $this->assertSame($q, AwnicMapper::partnerQuoteNo('4d7d52d6-f46b-4648-bcba-111945aea03d'));   // stable for finalise
+    }
+
+    public function test_initialize_payload_follows_the_spec(): void
+    {
+        $in = DinMapperTest::input(['nationality' => '102', 'emirate' => '02', 'year' => 2022, 'extra' => ['awnic' => self::VEHICLE]]);
+        $p = AwnicMapper::initializePayload($in, $this->offer(), ['901960', 'NOT-OFFERED'], 'DLTEST0001', self::CFG, $this->checkoutTranslate(),
+            ['bodyType' => '360', 'noOfCylinderCode' => '104', 'seatingCapacity' => '5']);
+
+        $this->assertSame('DLTEST0001', $p['motorPolicyInfo']['quoteNo']);
+        $this->assertSame('9012', $p['motorPolicyInfo']['productCode']);                 // Comprehensive Non Agency
+        $this->assertSame('Delta Insurance Serv', $p['motorPolicyInfo']['quoteProcessBy']); // max 20
+        $this->assertSame('210', $p['motorInsuredInfo']['occupation']);
+        $this->assertMatchesRegularExpression('/^0\d{8,9}$/', $p['motorInsuredInfo']['contactNo']);
+        $this->assertSame('1060', $p['motorInsuredInfo']['nationality']);
+        $vi = $p['motorVehicleInfo'];
+        $this->assertSame(['360', '414', '25000', '104', '5', '05', '80220'], [$vi['bodyType'], $vi['color'], $vi['mileage'], $vi['noOfCylinderCode'], $vi['seatingCapacity'], $vi['registeredLocation'], $vi['sumInsured']]);
+        $this->assertSame([['coverId' => '901707'], ['coverId' => '901960']], $vi['covers']);   // included + chosen add-on, by cover code
+        $this->assertSame('001', $vi['plateCategory']);
+        $this->assertSame(['N', ''], [$vi['isMortgageYN'], $vi['mortgageBank']]);
+        $this->assertSame('1950', (string) $p['motorPremiumInfo']['grossPremium']);      // excluding VAT
+    }
+
+    public function test_initialize_third_party_bank_and_dubai_plate(): void
+    {
+        $in = DinMapperTest::input(['emirate' => '01', 'nationality' => '102', 'plate_code' => 'A', 'finance_bank' => '102', 'extra' => ['awnic' => self::VEHICLE]]);
+        $p = AwnicMapper::initializePayload($in, $this->offer('AWNIC Third Party Limited', 'third_party'), [], 'DLTEST0002', self::CFG, $this->checkoutTranslate(),
+            ['bodyType' => '360', 'noOfCylinderCode' => '104', 'seatingCapacity' => '5']);
+        $this->assertSame('9017', $p['motorPolicyInfo']['productCode']);
+        $this->assertSame('0', $p['motorVehicleInfo']['sumInsured']);                     // spec: TP sends 0
+        $this->assertSame(['02', '001', 'Y', '108'], [$p['motorVehicleInfo']['registeredLocation'], $p['motorVehicleInfo']['plateCode'], $p['motorVehicleInfo']['isMortgageYN'], $p['motorVehicleInfo']['mortgageBank']]);
+
+        try {   // Dubai car with an unmapped plate code: stop, plate code is mandatory there
+            AwnicMapper::initializePayload(DinMapperTest::input(['emirate' => '01', 'plate_code' => 'ZZ', 'extra' => ['awnic' => self::VEHICLE]]),
+                $this->offer(), [], 'DLTEST0003', self::CFG, $this->checkoutTranslate(), ['bodyType' => '360', 'noOfCylinderCode' => '104', 'seatingCapacity' => '5']);
+            $this->fail('MappingMissing expected');
+        } catch (MappingMissing $e) {
+            $this->assertStringContainsString('plate code', $e->getMessage());
+        }
+    }
+
+    public function test_initialize_lists_every_missing_field(): void
+    {
+        $this->expectException(MappingMissing::class);
+        $this->expectExceptionMessage('AWNIC needs these fields to create the policy: bodyType, noOfCylinderCode, seatingCapacity, color, mileage, occupation.');
+        AwnicMapper::initializePayload(DinMapperTest::input(['extra' => ['awnic' => ['makeCode' => 'BY200134', 'modelCode' => 'BY300283', 'specDesc' => 'GLE']]]),
+            $this->offer(), [], 'DLTEST0004', self::CFG, $this->checkoutTranslate());
+    }
+
+    public function test_vehicle_fields_from_awnic_description(): void
+    {
+        $this->assertSame(['noOfCylinderCode' => '104', 'seatingCapacity' => '5', 'bodyTypeName' => 'SEDAN'],
+            AwnicMapper::vehicleFromDescription(['spec' => 'GLE', 'noOfCyls' => '4', 'seats' => '5', 'bodyType' => 'SEDAN']));
+        $this->assertSame([], AwnicMapper::vehicleFromDescription(['noOfCyls' => null, 'seats' => null]));
+    }
+
     /** Field names seen on AWNIC UAT (1-Dec-2026): every master type names its fields differently. */
     public function test_master_rows_read_every_master_shape(): void
     {

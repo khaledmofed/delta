@@ -91,6 +91,39 @@ class AwnicCodesTest extends TestCase
         $this->assertSame('***', ApiLog::where('operation', 'calcPremium')->first()->request['headers']['Api-Key']);
     }
 
+    public function test_checkout_fills_vehicle_fields_from_awnic_and_returns_the_payment_link(): void
+    {
+        foreach ([['nationality', '1060', ['102']], ['registered_location', '05', ['02']], ['vehicle_body_type', '360', null]] as [$type, $code, $din]) {
+            InsurerCode::create(['insurer' => 'awnic', 'type' => $type, 'code' => $code, 'label' => $type === 'vehicle_body_type' ? 'Sedan' : $code, 'meta' => $din ? ['din' => $din] : null]);
+        }
+        Http::fake([
+            'awnic.test/API/motor/motorADVechicleDescription' => Http::response(['isSuccess' => 'Y', 'vehicleDetails' => [
+                ['spec' => 'LIMITED', 'specId' => 'BY401553', 'noOfCyls' => '6', 'seats' => '5', 'bodyType' => 'SEDAN'],
+                ['spec' => 'GLE', 'specId' => 'BY401092', 'noOfCyls' => '4', 'seats' => '5', 'bodyType' => 'SEDAN'],
+            ]]),
+            'awnic.test/API/motor/initializePolicyGeneration' => Http::response(['isSuccess' => 'Y', 'paymentUrl' => 'https://pay.awnic.test/p/1', 'awnicQuoteNo' => 'AQ/QM/2026/1']),
+            'awnic.test/API/motor/finalisePolicyGeneration' => Http::response(['isSuccess' => 'Y', 'motorPolicyInfo' => ['policyNo' => null]]),
+        ]);
+        $in = DinMapperTest::input(['nationality' => '102', 'emirate' => '02', 'year' => 2022,
+            'extra' => ['awnic' => ['makeCode' => 'BY200134', 'modelCode' => 'BY300283', 'specDesc' => 'GLE', 'color' => '414', 'mileage' => '25000', 'occupation' => '210']]]);
+        $offer = new \App\Insurers\Data\Offer('awnic', 'AWNIC Comprehensive Non Agency', 'AWNIC Comprehensive Non Agency', 'comprehensive', 'garage', 80220.0, 1950, 97.5, 2047.5, 500,
+            [['code' => '901707', 'name' => 'TPPD', 'premium' => 0, 'type' => 'mandatory']]);
+
+        $awnic = app(InsurerManager::class)->get('awnic');
+        $res = $awnic->checkout($in, $offer, [], '4d7d52d6-f46b-4648-bcba-111945aea03d');
+
+        $this->assertTrue($res->ok);
+        $this->assertSame('https://pay.awnic.test/p/1', $res->paymentUrl);
+        $this->assertSame('AQ/QM/2026/1', $res->insurerQuoteNo);
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), 'motorADVechicleDescription') && $r['modelYearCode'] === 'BY2022');
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), 'initializePolicyGeneration')
+            && $r['motorPolicyInfo']['quoteNo'] === 'DL4D7D52D6F46B4648BCBA111945AE'
+            && $r['motorVehicleInfo']['bodyType'] === '360' && $r['motorVehicleInfo']['noOfCylinderCode'] === '104' && $r['motorVehicleInfo']['seatingCapacity'] === '5');
+
+        $awnic->policyStatus('4d7d52d6-f46b-4648-bcba-111945aea03d', ['awnic_quote_no' => 'AQ/QM/2026/1', 'premium' => 1950]);
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), 'finalisePolicyGeneration') && $r['quoteNo'] === 'DL4D7D52D6F46B4648BCBA111945AE');
+    }
+
     public function test_unmapped_code_fails_awnic_only_with_a_clear_message(): void
     {
         $res = app(InsurerManager::class)->get('awnic')->quote(

@@ -21,6 +21,36 @@ final class AwnicMapper
         'mulkiya_front' => '1001', 'mulkiya_back' => '1001', 'bank_lpo' => '1001',
     ];
 
+    /** REGISTERED_LOCATION code of Dubai (AWNIC master: 01 Abu Dhabi, 02 Dubai, ...). */
+    public const AWNIC_DUBAI = '02';
+
+    /** PLATE_CATEGORY 001 = Private. */
+    public const PLATE_PRIVATE = '001';
+
+    /** PRODUCT_CODE master (UAT 1-Dec-2026). */
+    public const PRODUCT_BY_PLAN = [
+        'AWNIC COMPREHENSIVE NON AGENCY' => '9012',
+        'AWNIC THIRD PARTY LIMITED' => '9017',
+        'AWNIC COMPREHENSIVE AGENCY' => '9018',
+    ];
+
+    /**
+     * Vehicle fields from a motorADVechicleDescription row (trim): CYLINDER code (4 -> 104), seats, and the body type
+     * name, which the adapter turns into a VEHICLE_BODY_TYPE code.
+     *
+     * @return array{noOfCylinderCode?: string, seatingCapacity?: string, bodyTypeName?: string}
+     */
+    public static function vehicleFromDescription(array $row): array
+    {
+        $cyl = (int) ($row['noOfCyls'] ?? 0);
+
+        return array_filter([
+            'noOfCylinderCode' => $cyl > 0 ? (string) (100 + $cyl) : null,
+            'seatingCapacity' => is_numeric($row['seats'] ?? null) ? (string) (int) $row['seats'] : null,
+            'bodyTypeName' => isset($row['bodyType']) ? (string) $row['bodyType'] : null,
+        ]);
+    }
+
     public static function date(string $iso): string
     {
         return strtoupper((new \DateTimeImmutable($iso))->format('d-M-Y'));
@@ -83,7 +113,8 @@ final class AwnicMapper
                     continue;   // "N": not covered by this plan (e.g. Own Damage in Third Party) — not an add-on
                 }
                 $covers[] = [
-                    'code' => (string) ($c['coverId'] ?? $c['coverCode'] ?? ''),
+                    // coverCode (e.g. 901720) is what initializePolicyGeneration expects in covers[].coverId
+                    'code' => (string) ($c['coverCode'] ?? $c['coverId'] ?? ''),
                     'name' => (string) ($c['coverDesc'] ?? ''),
                     'premium' => is_numeric($c['premium'] ?? null) ? (float) $c['premium'] : 0.0,   // "-" = included
                     'type' => $kind,
@@ -110,10 +141,38 @@ final class AwnicMapper
         return $out;
     }
 
-    /** POST motor/initializePolicyGeneration body. @param callable(string,string):?string $translate */
-    public static function initializePayload(MotorQuoteInput $in, Offer $offer, array $optionalCovers, string $partnerQuoteNo, array $cfg, callable $translate): array
+    /**
+     * Our quote number for AWNIC: the spec allows 1-30 characters of [A-Z0-9/] (a UUID request id is 36 characters
+     * with dashes). Derived from the request id, so initialise and finalise always send the same value.
+     */
+    public static function partnerQuoteNo(string $requestId): string
     {
-        $v = $in->extra['awnic'] ?? [];
+        return 'DL'.substr(strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $requestId)), 0, 28);
+    }
+
+    /** Vehicle / customer fields AWNIC requires to create the policy that Delta's wizard does not collect yet. */
+    public const CHECKOUT_REQUIRED = ['makeCode', 'modelCode', 'specDesc', 'bodyType', 'noOfCylinderCode', 'seatingCapacity', 'color', 'mileage', 'occupation'];
+
+    /**
+     * POST motor/initializePolicyGeneration body (spec: ReqMotorBuyPolicyAmwaj).
+     *
+     * @param  callable(string,string):?string  $translate
+     */
+    public static function initializePayload(MotorQuoteInput $in, Offer $offer, array $optionalCovers, string $partnerQuoteNo, array $cfg, callable $translate, array $vehicleDefaults = []): array
+    {
+        // Values from the customer / wizard win over the ones looked up from AWNIC's vehicle description.
+        $v = array_filter($in->extra['awnic'] ?? [], fn ($x) => $x !== null && $x !== '') + $vehicleDefaults;
+        $missing = array_values(array_filter(self::CHECKOUT_REQUIRED, fn ($k) => ! isset($v[$k]) || $v[$k] === ''));
+        if ($missing) {
+            throw new MappingMissing('AWNIC needs these fields to create the policy: '.implode(', ', $missing).'.');
+        }
+        // Plate code / category / RTA transaction type are mandatory for Dubai registered vehicles (spec).
+        $dubai = self::need($translate, 'emirate', $in->emirate) === self::AWNIC_DUBAI;
+        $plateCode = $translate('plateCode', $in->plateCode);
+        if ($dubai && ! $in->isNew && ! $plateCode) {
+            throw new MappingMissing("No AWNIC plate code mapped for Delta/DIN plate code {$in->plateCode} (mandatory for Dubai).");
+        }
+        $mortgageBank = $in->financeBank ? self::need($translate, 'bank', $in->financeBank) : '';
         $parts = preg_split('/\s+/', trim($in->nameEn));
         $last = count($parts) > 1 ? array_pop($parts) : $parts[0];
         $start = new \DateTimeImmutable($in->policyStart);
@@ -137,7 +196,7 @@ final class AwnicMapper
                 'licenseDate' => self::date($in->licenseFrom),
                 'licenseNo' => $in->licenseNo,
                 'nationality' => self::need($translate, 'nationality', $in->nationality),
-                'occupation' => $v['occupation'] ?? '',
+                'occupation' => (string) $v['occupation'],
                 'trnNo' => '',
             ],
             'motorPolicyInfo' => [
@@ -146,12 +205,13 @@ final class AwnicMapper
                 'channel' => 'BROKER',
                 'customerCode' => (int) $cfg['customer_code'],
                 'paymentMode' => 'Online',
-                'planName' => $offer->planName,
+                'planName' => mb_substr($offer->planName, 0, 50),
                 'policyStartDate' => self::date($start->format('Y-m-d')),
                 'policyEndDate' => self::date($start->modify('+1 year -1 day')->format('Y-m-d')),
-                'productCode' => $cfg['product_code'],
+                // Product follows the chosen plan (PRODUCT_CODE master: 9012 Comp. Non Agency, 9017 TPL, 9018 Comp. Agency).
+                'productCode' => (string) (self::PRODUCT_BY_PLAN[strtoupper($offer->planName)] ?? $cfg['product_code']),
                 'quoteNo' => $partnerQuoteNo,
-                'quoteProcessBy' => $cfg['quote_process_by'],
+                'quoteProcessBy' => mb_substr((string) $cfg['quote_process_by'], 0, 20),   // spec max 20
                 'paymentSuccessURL' => $cfg['success_url'],
                 'paymentFailURL' => $cfg['fail_url'],
             ],
@@ -162,9 +222,9 @@ final class AwnicMapper
                 'vatAmount' => (string) $offer->vat,
             ],
             'motorVehicleInfo' => [
-                'bodyType' => (string) ($v['bodyType'] ?? ''),
+                'bodyType' => (string) $v['bodyType'],
                 'chassisNo' => $in->chassis,
-                'color' => (string) ($v['color'] ?? ''),
+                'color' => (string) $v['color'],
                 'companyCode' => '001',
                 'engineNo' => (string) ($v['engineNo'] ?? ''),
                 'homeCountryLicenseEffDate' => self::date($in->licenseFrom),
@@ -173,24 +233,24 @@ final class AwnicMapper
                 'isGccSpecYN' => $in->isGcc ? 'Y' : 'N',
                 'isMortgageYN' => $in->financeBank ? 'Y' : 'N',
                 'isTransactionLicenseYN' => 'Y',
-                'makeCode' => $v['makeCode'] ?? '',
+                'makeCode' => (string) $v['makeCode'],
                 'mfgYear' => (string) ($in->year ?? ''),
-                'mileage' => (string) ($v['mileage'] ?? ''),
-                'modelCode' => $v['modelCode'] ?? '',
-                'mortgageBank' => $in->financeBank ? (string) ($translate('bank', $in->financeBank) ?? '') : '',
+                'mileage' => (string) (int) $v['mileage'],
+                'modelCode' => (string) $v['modelCode'],
+                'mortgageBank' => $mortgageBank,
                 'noClaimYear' => (string) min(3, max(0, $in->ncdYears)),
-                'noOfCylinderCode' => (string) ($v['noOfCylinderCode'] ?? ''),
-                'plateCategory' => (string) ($v['plateCategory'] ?? ''),
-                'plateCode' => (string) ($translate('plateCode', $in->plateCode) ?? $in->plateCode),
+                'noOfCylinderCode' => (string) $v['noOfCylinderCode'],
+                'plateCategory' => (string) ($v['plateCategory'] ?? self::PLATE_PRIVATE),
+                'plateCode' => (string) ($plateCode ?? ''),
                 'plateNo' => $in->plateNumber,
                 'registeredDate' => self::date($in->registrationDate),
                 'registeredLocation' => self::need($translate, 'emirate', $in->emirate),
-                'seatingCapacity' => (string) ($v['seatingCapacity'] ?? ''),
-                'specCode' => $v['specCode'] ?? $v['specDesc'] ?? '',
-                'specDesc' => $v['specDesc'] ?? '',
-                'sumInsured' => (string) ($offer->sumInsured ?? ''),
+                'seatingCapacity' => (string) $v['seatingCapacity'],
+                'specCode' => mb_substr((string) ($v['specCode'] ?? $v['specDesc']), 0, 30),
+                'specDesc' => mb_substr((string) $v['specDesc'], 0, 150),
+                'sumInsured' => $offer->coverType === 'third_party' ? '0' : (string) ($offer->sumInsured ?? ''),   // spec: TP sends 0
                 'tcnNo' => $in->tcfNumber,
-                'transactionType' => (string) ($v['transactionType'] ?? 'Vehicle Renewal'),
+                'transactionType' => (string) ($v['transactionType'] ?? ($in->isNew ? 'New Vehicle Registration' : 'Vehicle Renewal')),
                 'usageType' => '101',
                 'covers' => array_map(fn ($c) => ['coverId' => $c], $covers),
             ],

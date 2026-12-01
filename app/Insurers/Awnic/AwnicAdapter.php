@@ -98,7 +98,7 @@ class AwnicAdapter implements InsurerAdapter
             'fail_url' => config('insurers.payment.fail_url'),
         ];
         try {
-            $payload = AwnicMapper::initializePayload($input, $offer, $optionalCovers, $requestId, $cfg, $this->translator());
+            $payload = AwnicMapper::initializePayload($input, $offer, $optionalCovers, AwnicMapper::partnerQuoteNo($requestId), $cfg, $this->translator(), $this->vehicleDefaults($input));
         } catch (MappingMissing $e) {
             return new CheckoutResult(false, errorCode: 'MAPPING', errorMessage: $e->getMessage());
         }
@@ -106,11 +106,42 @@ class AwnicAdapter implements InsurerAdapter
         return AwnicMapper::checkout($this->post('initializePolicy', '/motor/initializePolicyGeneration', $payload, $requestId));
     }
 
+    /**
+     * Body type, cylinders and seats from AWNIC's own vehicle description of the chosen trim
+     * (motorADVechicleDescription), so the customer is not asked for them. Empty when not found.
+     */
+    public function vehicleDefaults(MotorQuoteInput $input): array
+    {
+        $v = $input->extra['awnic'] ?? [];
+        if (empty($v['makeCode']) || empty($v['modelCode']) || ! $input->year) {
+            return [];
+        }
+        $rows = $this->vehicleDescriptions(['modelYearCode' => 'BY'.$input->year, 'makeCode' => $v['makeCode'], 'modelCode' => $v['modelCode'],
+            'trim' => $v['specCode'] ?? '', 'isGCCYN' => $input->isGcc ? 'Y' : 'N', 'isBrandNewYN' => $input->isNew ? 'Y' : 'N']);
+        $spec = strtoupper(trim((string) ($v['specDesc'] ?? '')));
+        $row = collect($rows)->first(fn ($r) => strtoupper((string) ($r['spec'] ?? $r['description'] ?? '')) === $spec
+            || (! empty($v['specCode']) && ($r['specId'] ?? null) === $v['specCode']));
+        if (! $row) {
+            return [];
+        }
+        $out = AwnicMapper::vehicleFromDescription($row);
+        if (isset($out['bodyTypeName'])) {
+            $code = InsurerCode::where('insurer', 'awnic')->where('type', 'vehicle_body_type')->whereNull('parent')
+                ->get(['code', 'label'])->first(fn ($c) => strcasecmp(trim($c->label), trim($out['bodyTypeName'])) === 0)?->code;
+            if ($code) {
+                $out['bodyType'] = $code;
+            }
+            unset($out['bodyTypeName']);
+        }
+
+        return $out;
+    }
+
     /** context: ['awnic_quote_no' => ..., 'premium' => ...] — called after the customer returns from payment. */
     public function policyStatus(string $requestId, array $context = []): PolicyStatus
     {
         return AwnicMapper::policy($this->post('finalisePolicy', '/motor/finalisePolicyGeneration', [
-            'quoteNo' => $requestId,
+            'quoteNo' => AwnicMapper::partnerQuoteNo($requestId),
             'awnicQuoteNo' => $context['awnic_quote_no'] ?? '',
             'premium' => (string) ($context['premium'] ?? ''),
         ], $requestId));

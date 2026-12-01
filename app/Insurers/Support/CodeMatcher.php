@@ -141,6 +141,38 @@ final class CodeMatcher
         return ['map' => $map, 'unmatched' => $unmatched];
     }
 
+    /** Bank name without legal form / punctuation: "Commercial Bank of Dubai P.S.C" = "COMMERCIAL BANK OF DUBAI". */
+    public static function bankName(string $s): string
+    {
+        $n = ' '.self::norm(preg_replace('/\b([A-Z])\.(?=[A-Z]\.)/i', '$1', str_replace('.', ' ', $s))).' ';
+        $n = preg_replace('/\s(p s c|pjsc|psc|p j s c|k s c|ksc|p l c|plc|ltd|llc|limited|the|company|co|ag|uae)(?=\s)/', ' ', $n);
+
+        return trim(preg_replace('/\s+/', ' ', $n));
+    }
+
+    /**
+     * Banks by name, ignoring legal forms (P.S.C, PJSC, K.S.C., PLC, ...). Only equal names match.
+     *
+     * @return array{map: array<string, list<string>>, unmatched: list<string>}
+     */
+    public static function banks(array $din, array $other): array
+    {
+        $index = [];
+        foreach ($din as $code => $label) {
+            $index[self::bankName($label)][] = (string) $code;
+        }
+        $map = $unmatched = [];
+        foreach ($other as $code => $label) {
+            if ($hits = $index[self::bankName($label)] ?? []) {
+                $map[(string) $code] = $hits;
+            } else {
+                $unmatched[] = (string) $code;
+            }
+        }
+
+        return ['map' => $map, 'unmatched' => $unmatched];
+    }
+
     /** Country names a nationality adjective may correspond to. */
     public static function countryCandidates(string $adjective): array
     {

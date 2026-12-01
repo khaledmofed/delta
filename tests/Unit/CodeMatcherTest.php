@@ -34,6 +34,14 @@ class CodeMatcherTest extends TestCase
         $this->assertSame(['1160', '2009'], $r['unmatched']);          // Scottish (not "UK"), Korean (north or south?)
     }
 
+    public function test_banks_ignore_legal_forms_only(): void
+    {
+        $r = CodeMatcher::banks(['102' => 'ABU DHABI COMMERCIAL BANK', '1007' => 'WIO BANK PJSC', '104' => 'AL AHLI BANK OF KUWAIT', '999' => 'Emirates NBD'],
+            ['108' => 'Abu Dhabi Commercial Bank', '200' => 'Wio Bank P.J.S.C', '105' => 'Al Ahli Bank of Kuwait K.S.C.', '300' => 'Emirates Islamic Bank']);
+        $this->assertSame(['108' => ['102'], '200' => ['1007'], '105' => ['104']], $r['map']);
+        $this->assertSame(['300'], $r['unmatched']);   // different bank: never matched by a similar name
+    }
+
     public function test_emirates_by_name_even_when_codes_differ(): void
     {
         // Same code, different emirate: DIN 02 = Sharjah, AWNIC 02 = Dubai.

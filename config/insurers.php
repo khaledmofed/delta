@@ -41,7 +41,7 @@ return [
             'timeout' => (int) env('AWNIC_TIMEOUT', 30),
             'claims_phone' => env('AWNIC_CLAIMS_PHONE'),
             'product_code' => '9018',
-            'quote_process_by' => 'Delta Insurance Services',
+            'quote_process_by' => 'Delta Insurance',   // AWNIC quoteProcessBy: max 20 characters
         ],
 
         // QIC (Qatar Insurance – UAE) — Motor API by Anoud Technologies. HTTP Basic auth, company 002 = Dubai.

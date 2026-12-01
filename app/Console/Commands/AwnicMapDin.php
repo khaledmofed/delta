@@ -16,13 +16,15 @@ class AwnicMapDin extends Command
 {
     protected $signature = 'awnic:map-din {--dry-run : Show the result without saving}';
 
-    protected $description = 'Map AWNIC nationality and emirate codes to DIN codes (insurer_codes.meta.din).';
+    protected $description = 'Map AWNIC nationality, emirate, bank and plate codes to DIN codes (insurer_codes.meta.din).';
 
     public function handle(): int
     {
         $jobs = [
             'nationality' => fn ($din, $awnic) => CodeMatcher::nationalities($din, $awnic),
             'emirate' => fn ($din, $awnic) => CodeMatcher::byName($din, $awnic),
+            'bank' => fn ($din, $awnic) => CodeMatcher::banks($din, $awnic),
+            'plateCode' => fn ($din, $awnic) => CodeMatcher::byName($din, $awnic),   // A, B, ..., 1, 2, WHITE
         ];
         foreach ($jobs as $dinType => $match) {
             $awnicType = AwnicAdapter::TYPES[$dinType];
