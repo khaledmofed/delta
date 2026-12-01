@@ -227,6 +227,46 @@ final class AwnicMapper
         return new PolicyStatus(! empty($i['policyNo']) ? PolicyStatus::ISSUED : PolicyStatus::PENDING, policyNo: $i['policyNo'] ?? null, documents: $docs, raw: $i);
     }
 
+    /**
+     * masterData rows -> [code, label]. Each master type names its fields differently (seen on UAT 1-Dec-2026):
+     * code/name (NATIONALITY, BANK, ...), adMakeCode/adMakeDesc, admodelCode/adModelDesc,
+     * adYearCode/yearCode ("BY2022" / 2022) and vehSpecCode/vehSpecDesc.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    public static function masterRows(array $data): array
+    {
+        $items = $data['masterData'] ?? $data['values'] ?? $data['list'] ?? $data;
+        $out = [];
+        foreach ($items as $k => $v) {
+            if (! is_array($v)) {
+                $out[] = [(string) (is_string($k) ? $k : $v), (string) $v];
+
+                continue;
+            }
+            $keys = array_keys($v);
+            $find = function (array $patterns) use ($v, $keys) {
+                foreach ($patterns as $p) {
+                    foreach ($keys as $key) {
+                        if (preg_match($p, (string) $key) && $v[$key] !== null && $v[$key] !== '') {
+                            return $v[$key];
+                        }
+                    }
+                }
+
+                return null;
+            };
+            // Prefer the AWNIC code ("adYearCode": "BY2022") over a plain value that also ends in "Code" ("yearCode": 2022).
+            $code = $find(['/^code$/i', '/^(ad|veh)\w*code$/i', '/^id$/i', '/^value$/i', '/code$/i']);
+            $label = $find(['/^(name|desc|description|label)$/i', '/desc$/i', '/name$/i', '/^yearCode$/i']) ?? $code;
+            if ($code !== null) {
+                $out[] = [(string) $code, (string) $label];
+            }
+        }
+
+        return $out;
+    }
+
     public static function isOk(array $json): bool
     {
         return strtoupper((string) ($json['isSuccess'] ?? 'N')) === 'Y';

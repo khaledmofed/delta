@@ -45,4 +45,16 @@ class AwnicMapperTest extends TestCase
         $this->assertSame('optional', $o[0]->covers[0]['type']);
         $this->assertCount(1, AwnicMapper::offers($json, 100000, 'q1', 'comprehensive', 'garage'));
     }
+
+    /** Field names seen on AWNIC UAT (1-Dec-2026): every master type names its fields differently. */
+    public function test_master_rows_read_every_master_shape(): void
+    {
+        $this->assertSame([['1060', 'Emirati']], AwnicMapper::masterRows(['masterData' => [['code' => '1060', 'name' => 'Emirati']]]));
+        $this->assertSame([['BY200134', 'TOYOTA']], AwnicMapper::masterRows([['adMakeCode' => 'BY200134', 'adMakeDesc' => 'TOYOTA']]));
+        $this->assertSame([['BY300283', 'CAMRY']], AwnicMapper::masterRows([['admodelCode' => 'BY300283', 'adModelDesc' => 'CAMRY']]));
+        // the AWNIC year code ("BY2022") is the code, not the plain year that also ends in "Code"
+        $this->assertSame([['BY2022', '2022']], AwnicMapper::masterRows([['yearCode' => 2022, 'adYearCode' => 'BY2022']]));
+        $this->assertSame([['BY401092', 'GLE']], AwnicMapper::masterRows([['vehSpecCode' => 'BY401092', 'vehSpecDesc' => 'GLE']]));
+        $this->assertSame([], AwnicMapper::masterRows(['masterData' => []]));
+    }
 }

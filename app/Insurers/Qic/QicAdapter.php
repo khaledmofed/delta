@@ -58,10 +58,7 @@ class QicAdapter implements InsurerAdapter
     /** Translate a Delta/DIN code to QIC (insurer_codes rows with meta.din = code). */
     public function translator(): callable
     {
-        return function (string $type, string $dinCode): ?string {
-            return InsurerCode::where('insurer', 'qic')->where('type', $type)
-                ->where('meta->din', $dinCode)->value('code');
-        };
+        return InsurerCode::translator('qic');
     }
 
     /**

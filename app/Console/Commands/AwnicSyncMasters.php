@@ -3,15 +3,22 @@
 namespace App\Console\Commands;
 
 use App\Insurers\Awnic\AwnicAdapter;
+use App\Insurers\Awnic\AwnicMapper;
 use App\Insurers\InsurerManager;
 use App\Models\InsurerCode;
 use Illuminate\Console\Command;
 
 class AwnicSyncMasters extends Command
 {
-    protected $signature = 'awnic:sync-masters {--type=* : Master types to sync (default: everything listed by masterList)} {--dump : Print the raw masterList response}';
+    protected $signature = 'awnic:sync-masters
+        {--type=* : Master types to sync (default: everything listed by masterList)}
+        {--vehicles : Also sync the models of every make (VEHICLE_MODEL_AD, parent = make code)}
+        {--dump : Print the raw masterList response}';
 
     protected $description = 'Download AWNIC master data (nationality, emirates, vehicle makes, ...) into insurer_codes.';
+
+    /** Need a parent code: synced with --vehicles (models) or looked up live (years, trims). */
+    protected const DEPENDENT = ['VEHICLE_MODEL_AD', 'VEHICLE_YEAR_AD', 'VEHICLE_AD_SPEC_DESC'];
 
     public function handle(InsurerManager $insurers): int
     {
@@ -25,21 +32,44 @@ class AwnicSyncMasters extends Command
             }
             $types = $this->typesFrom($list['masterList'] ?? []);
         }
+        $total = 0;
         foreach ($types as $type) {
-            $rows = $awnic->masterData($type);
-            $n = 0;
-            foreach ($this->rows($rows) as [$code, $label]) {
-                InsurerCode::updateOrCreate(['insurer' => 'awnic', 'type' => strtolower($type), 'code' => $code, 'parent' => null], ['label' => $label]);
-                $n++;
+            if (in_array($type, self::DEPENDENT, true)) {
+                $this->line(sprintf('%-28s needs a parent code (models: --vehicles; years/trims are looked up live)', $type));
+
+                continue;
             }
+            $n = $this->store(strtolower($type), AwnicMapper::masterRows($awnic->masterData($type)));
+            $total += $n;
             $this->line(sprintf('%-28s %d rows', $type, $n));
         }
-        $this->info('Done. Map AWNIC codes to DIN codes by setting insurer_codes.meta = {"din": "<code>"} (nationality, emirate, plateCode, bank).');
+
+        if ($this->option('vehicles')) {
+            $makes = InsurerCode::where('insurer', 'awnic')->where('type', 'vehicle_make_ad')->pluck('code');
+            $models = 0;
+            foreach ($makes as $make) {
+                $models += $this->store('vehicle_model_ad', AwnicMapper::masterRows($awnic->masterData('VEHICLE_MODEL_AD', ['MAKE_CODE' => $make])), $make);
+            }
+            $total += $models;
+            $this->line(sprintf('%-28s %d rows for %d makes', 'VEHICLE_MODEL_AD', $models, $makes->count()));
+        }
+
+        $this->info("Done: {$total} codes. Map them to DIN codes with: php artisan awnic:map-din");
 
         return self::SUCCESS;
     }
 
-    /** The response shape is not documented yet — accept the common shapes. */
+    /** @param list<array{0:string,1:string}> $rows */
+    protected function store(string $type, array $rows, ?string $parent = null): int
+    {
+        foreach ($rows as [$code, $label]) {
+            InsurerCode::updateOrCreate(['insurer' => 'awnic', 'type' => $type, 'code' => $code, 'parent' => $parent], ['label' => $label]);
+        }
+
+        return count($rows);
+    }
+
+    /** The response shape is not documented — accept the common shapes. */
     protected function typesFrom(array $list): array
     {
         $types = [];
@@ -48,21 +78,5 @@ class AwnicSyncMasters extends Command
         }
 
         return array_values(array_filter($types, 'is_string'));
-    }
-
-    protected function rows(array $data): iterable
-    {
-        $items = $data['values'] ?? $data['list'] ?? $data;
-        foreach ($items as $k => $v) {
-            if (is_array($v)) {
-                $code = $v['code'] ?? $v['value'] ?? $v['id'] ?? null;
-                $label = $v['desc'] ?? $v['description'] ?? $v['name'] ?? $v['label'] ?? $code;
-            } else {
-                [$code, $label] = [is_string($k) ? $k : $v, $v];
-            }
-            if ($code !== null) {
-                yield [(string) $code, (string) $label];
-            }
-        }
     }
 }

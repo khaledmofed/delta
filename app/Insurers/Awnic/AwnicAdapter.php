@@ -36,14 +36,17 @@ class AwnicAdapter implements InsurerAdapter
         return $this->http->send($op, 'POST', $path, $body, $this->headers(), $requestId)[1];
     }
 
-    /** Translate a Delta/DIN code to AWNIC (insurer_codes rows with meta.din = code). */
+    /**
+     * Translate a Delta/DIN code to AWNIC: insurer_codes rows (insurer=awnic) whose meta.din is the DIN code or a list
+     * containing it (one AWNIC code can stand for several DIN codes, e.g. India / Indian). Written by awnic:map-din.
+     */
     public function translator(): callable
     {
-        return function (string $type, string $dinCode): ?string {
-            return InsurerCode::where('insurer', 'awnic')->where('type', $type)
-                ->where('meta->din', $dinCode)->value('code');
-        };
+        return InsurerCode::translator('awnic', self::TYPES);
     }
+
+    /** Delta/DIN code type => AWNIC master type (as stored by awnic:sync-masters, lower case). */
+    public const TYPES = ['emirate' => 'registered_location', 'plateCode' => 'plate_code', 'bank' => 'bank', 'nationality' => 'nationality'];
 
     public function ping(): array
     {
