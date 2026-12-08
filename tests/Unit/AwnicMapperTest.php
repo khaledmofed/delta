@@ -163,6 +163,14 @@ class AwnicMapperTest extends TestCase
         $this->assertSame('NO_PAYMENT_URL', $noLink->errorCode);
     }
 
+    public function test_document_categories_follow_awnic_document_list(): void
+    {
+        $this->assertSame(['1001', '1002', '1007', '1010'], [AwnicMapper::DOC_CATEGORY['eid_front'], AwnicMapper::DOC_CATEGORY['licence_front'],
+            AwnicMapper::DOC_CATEGORY['mulkiya_front'], AwnicMapper::DOC_CATEGORY['ncd_certificate']]);
+        $this->assertSame(['eid_front', 'licence_front', 'mulkiya_front', 'ncd_certificate'], AwnicMapper::requiredDocuments(DinMapperTest::input(['ncd_years' => 2])));
+        $this->assertSame(['eid_front', 'licence_front', 'mulkiya_front'], AwnicMapper::requiredDocuments(DinMapperTest::input(['ncd_years' => 0])));
+    }
+
     public function test_vehicle_fields_from_awnic_description(): void
     {
         $this->assertSame(['noOfCylinderCode' => '104', 'seatingCapacity' => '5', 'bodyTypeName' => 'SEDAN'],

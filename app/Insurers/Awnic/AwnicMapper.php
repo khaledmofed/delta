@@ -14,12 +14,23 @@ use App\Insurers\Data\PolicyStatus;
  */
 final class AwnicMapper
 {
-    /** Delta document type => AWNIC docCategory (TO CONFIRM with AWNIC — only 1001 appears in the collection). */
+    /**
+     * Delta document type => AWNIC docCategory (DOCUMENT_LIST master, UAT 8-Dec-2026). Mandatory per AWNIC:
+     * Emirates ID, driving licence, Mulkiya, and the no-claims certificate when an NCD discount is claimed.
+     */
     public const DOC_CATEGORY = [
-        'eid_front' => '1001', 'eid_back' => '1001',
-        'licence_front' => '1001', 'licence_back' => '1001',
-        'mulkiya_front' => '1001', 'mulkiya_back' => '1001', 'bank_lpo' => '1001',
+        'eid_front' => '1001', 'eid_back' => '1001',            // Emirates ID
+        'licence_front' => '1002', 'licence_back' => '1002',    // Driving License
+        'mulkiya_front' => '1007', 'mulkiya_back' => '1007',    // Car Mulkiya
+        'ncd_certificate' => '1010',                            // NCB Document (no-claims), when ncd_years > 0
+        'bank_lpo' => '1008',                                   // Others
     ];
+
+    /** Document types AWNIC requires for a policy (+ ncd_certificate when NCD is claimed). */
+    public static function requiredDocuments(MotorQuoteInput $in): array
+    {
+        return array_merge(['eid_front', 'licence_front', 'mulkiya_front'], $in->ncdYears > 0 ? ['ncd_certificate'] : []);
+    }
 
     /** REGISTERED_LOCATION code of Dubai (AWNIC master: 01 Abu Dhabi, 02 Dubai, ...). */
     public const AWNIC_DUBAI = '02';
