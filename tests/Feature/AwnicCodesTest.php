@@ -80,7 +80,7 @@ class AwnicCodesTest extends TestCase
         $this->assertNull($t('nationality', '999'));
 
         Http::fake(['awnic.test/*' => Http::response(['isSuccess' => 'Y', 'quoteNo' => 'AW-TEST-1', 'premiumInfo' => [
-            ['planName' => 'AWNIC Pro', 'finalPremiumAmt' => '820', 'finalPremiumVat' => '41', 'deductibleAmt' => '500', 'covers' => []],
+            ['planName' => 'AWNIC Comprehensive Non Agency', 'finalPremiumAmt' => '820', 'finalPremiumVat' => '41', 'deductibleAmt' => '500', 'covers' => []],
         ]])]);
         $in = DinMapperTest::input(['nationality' => '102', 'emirate' => '02', 'extra' => ['awnic' => ['makeCode' => 'BY200134', 'modelCode' => 'BY300283', 'specDesc' => 'GLE', 'sumInsured' => 80220]]]);
         $res = app(InsurerManager::class)->get('awnic')->quote($in, 'rid-aw-1');

@@ -34,7 +34,7 @@ class AwnicMapperTest extends TestCase
         $json = ['isSuccess' => 'Y', 'premiumInfo' => [
             ['planName' => 'AWNIC Comprehensive Agency', 'finalPremiumAmt' => '2000', 'finalPremiumVat' => '100', 'deductibleAmt' => '500', 'covers' => [['coverId' => '1_27_6', 'coverDesc' => 'PAB', 'premium' => '120', 'optedYN' => 'N']]],
             ['planName' => 'AWNIC Comprehensive Non Agency', 'finalPremiumAmt' => '1500', 'finalPremiumVat' => '75', 'deductibleAmt' => '350', 'covers' => []],
-            ['planName' => 'AWNIC Third Party', 'finalPremiumAmt' => '900', 'finalPremiumVat' => '45', 'covers' => []],
+            ['planName' => 'AWNIC Third Party Limited', 'finalPremiumAmt' => '900', 'finalPremiumVat' => '45', 'covers' => []],
         ]];
         $o = AwnicMapper::offers($json, 100000, 'q1');
         $this->assertCount(3, $o);
@@ -109,7 +109,7 @@ class AwnicMapperTest extends TestCase
             ['bodyType' => '360', 'noOfCylinderCode' => '104', 'seatingCapacity' => '5']);
 
         $this->assertSame('DLTEST0001', $p['motorPolicyInfo']['quoteNo']);
-        $this->assertSame('9012', $p['motorPolicyInfo']['productCode']);                 // Comprehensive Non Agency
+        $this->assertSame('9018', $p['motorPolicyInfo']['productCode']);                 // comprehensive, value below 250,000
         $this->assertSame('Delta Insurance Serv', $p['motorPolicyInfo']['quoteProcessBy']); // max 20
         $this->assertSame('210', $p['motorInsuredInfo']['occupation']);
         $this->assertMatchesRegularExpression('/^0\d{8,9}$/', $p['motorInsuredInfo']['contactNo']);
@@ -120,6 +120,54 @@ class AwnicMapperTest extends TestCase
         $this->assertSame('001', $vi['plateCategory']);
         $this->assertSame(['N', ''], [$vi['isMortgageYN'], $vi['mortgageBank']]);
         $this->assertSame('1950', (string) $p['motorPremiumInfo']['grossPremium']);      // excluding VAT
+    }
+
+    public function test_product_follows_plan_and_vehicle_value(): void
+    {
+        $this->assertSame('9018', AwnicMapper::productFor('AWNIC Comprehensive Non Agency', 80220));
+        $this->assertSame('9018', AwnicMapper::productFor('AWNIC Comprehensive Agency', 249999.99));
+        $this->assertSame('9012', AwnicMapper::productFor('AWNIC Comprehensive Non Agency', 250000));   // 250,000 and above
+        $this->assertSame('9012', AwnicMapper::productFor('awnic  comprehensive agency', 400000));
+        $this->assertSame('9017', AwnicMapper::productFor('AWNIC Third Party Limited', null));          // any value
+        $this->assertNull(AwnicMapper::productFor('AWNIC Comprehensive Non Agency', null));             // no value: not offered
+        $this->assertNull(AwnicMapper::productFor('AWNIC Unknown Plan', 80220));
+    }
+
+    public function test_offers_skip_plans_without_a_product_and_keep_the_product(): void
+    {
+        $json = ['quoteNo' => 'AQ/1', 'premiumInfo' => [
+            ['planName' => 'AWNIC Comprehensive Non Agency', 'finalPremiumAmt' => '1950', 'finalPremiumVat' => '97.5', 'deductibleAmt' => '500', 'covers' => []],
+            ['planName' => 'AWNIC Gold Plan', 'finalPremiumAmt' => '2500', 'finalPremiumVat' => '125', 'deductibleAmt' => '500', 'covers' => []],
+            ['planName' => 'AWNIC Third Party Limited', 'finalPremiumAmt' => '750', 'finalPremiumVat' => '37.5', 'deductibleAmt' => '', 'covers' => []],
+        ]];
+        $low = AwnicMapper::offers($json, 80220, 'rid');
+        $this->assertSame(['AWNIC Comprehensive Non Agency' => '9018', 'AWNIC Third Party Limited' => '9017'],
+            array_combine(array_map(fn ($o) => $o->planName, $low), array_map(fn ($o) => $o->raw['product_code'], $low)));
+
+        $high = AwnicMapper::offers($json, 300000, 'rid', 'comprehensive');
+        $this->assertSame(['9012'], array_map(fn ($o) => $o->raw['product_code'], $high));
+    }
+
+    public function test_policy_runs_13_months_less_a_day(): void
+    {
+        $end = fn (string $d) => AwnicMapper::date(AwnicMapper::policyEnd(new \DateTimeImmutable($d))->format('Y-m-d'));
+        $this->assertSame('08-JAN-2028', $end('2026-12-09'));   // AWNIC's example
+        $this->assertSame('10-JAN-2028', $end('2026-12-11'));
+        $this->assertSame('28-FEB-2028', $end('2027-01-31'));   // no overflow into March
+        $this->assertSame('30-JAN-2028', $end('2026-12-31'));
+
+        $in = DinMapperTest::input(['nationality' => '102', 'emirate' => '02', 'policy_start' => '2026-12-09', 'extra' => ['awnic' => self::VEHICLE]]);
+        $p = AwnicMapper::initializePayload($in, $this->offer(), [], 'DLTEST0004', self::CFG, $this->checkoutTranslate(),
+            ['bodyType' => '360', 'noOfCylinderCode' => '104', 'seatingCapacity' => '5']);
+        $this->assertSame(['09-DEC-2026', '08-JAN-2028'], [$p['motorPolicyInfo']['policyStartDate'], $p['motorPolicyInfo']['policyEndDate']]);
+    }
+
+    public function test_initialize_refuses_a_plan_with_no_product_for_the_value(): void
+    {
+        $in = DinMapperTest::input(['nationality' => '102', 'emirate' => '02', 'extra' => ['awnic' => self::VEHICLE]]);
+        $this->expectException(MappingMissing::class);
+        AwnicMapper::initializePayload($in, $this->offer('AWNIC Gold Plan'), [], 'DLTEST0005', self::CFG, $this->checkoutTranslate(),
+            ['bodyType' => '360', 'noOfCylinderCode' => '104', 'seatingCapacity' => '5']);
     }
 
     public function test_initialize_third_party_bank_and_dubai_plate(): void

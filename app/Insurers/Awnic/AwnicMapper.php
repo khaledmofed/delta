@@ -47,12 +47,52 @@ final class AwnicMapper
     /** PLATE_CATEGORY 001 = Private. */
     public const PLATE_PRIVATE = '001';
 
-    /** PRODUCT_CODE master (UAT 1-Dec-2026). */
-    public const PRODUCT_BY_PLAN = [
-        'AWNIC COMPREHENSIVE NON AGENCY' => '9012',
-        'AWNIC THIRD PARTY LIMITED' => '9017',
-        'AWNIC COMPREHENSIVE AGENCY' => '9018',
+    /**
+     * PRODUCT_CODE master (UAT 1-Dec-2026) with the value rules AWNIC confirmed (Dec-2026): 9012 is only for vehicles
+     * worth AED 250,000 or more, 9018 (comprehensive) for vehicles below that, 9017 Third Party for any value.
+     * calcPremium returns plan names only (no product code), so the product is picked from the plan and the value.
+     *
+     * @var list<array{code: string, plans: list<string>, min: ?float, below: ?float}>
+     */
+    public const PRODUCTS = [
+        ['code' => '9012', 'plans' => ['AWNIC COMPREHENSIVE NON AGENCY', 'AWNIC COMPREHENSIVE AGENCY'], 'min' => 250000.0, 'below' => null],
+        ['code' => '9018', 'plans' => ['AWNIC COMPREHENSIVE NON AGENCY', 'AWNIC COMPREHENSIVE AGENCY'], 'min' => null, 'below' => 250000.0],
+        ['code' => '9017', 'plans' => ['AWNIC THIRD PARTY LIMITED'], 'min' => null, 'below' => null],
     ];
+
+    /** Policy length AWNIC confirmed: 13 months less one day (e.g. 09-DEC-2026 to 08-JAN-2028). */
+    public const POLICY_MONTHS = 13;
+
+    /** The AWNIC product for a plan at this vehicle value, or null when no product allows it (the plan is not offered). */
+    public static function productFor(string $planName, ?float $value): ?string
+    {
+        $plan = strtoupper(trim(preg_replace('/\s+/', ' ', $planName)));
+        foreach (self::PRODUCTS as $p) {
+            if (! in_array($plan, $p['plans'], true)) {
+                continue;
+            }
+            if ($p['min'] === null && $p['below'] === null) {
+                return $p['code'];
+            }
+            if ($value === null || $value <= 0) {
+                continue;   // a value-limited product needs the vehicle value
+            }
+            if (($p['min'] === null || $value >= $p['min']) && ($p['below'] === null || $value < $p['below'])) {
+                return $p['code'];
+            }
+        }
+
+        return null;
+    }
+
+    /** Last day of cover: start + 13 months - 1 day, without month overflow (a 31st start is clamped to the last day of the target month first). */
+    public static function policyEnd(\DateTimeImmutable $start): \DateTimeImmutable
+    {
+        $first = $start->modify('first day of this month')->modify('+'.self::POLICY_MONTHS.' months');
+        $day = min((int) $start->format('j'), (int) $first->format('t'));
+
+        return $first->setDate((int) $first->format('Y'), (int) $first->format('n'), $day)->modify('-1 day');
+    }
 
     /**
      * Vehicle fields from a motorADVechicleDescription row (trim): CYLINDER code (4 -> 104), seats, and the body type
@@ -125,6 +165,11 @@ final class AwnicMapper
             if ($repair && $repairType && $repairType !== $repair) {
                 continue;
             }
+            // Never show a plan whose product does not allow this vehicle value (AWNIC would refuse to issue it).
+            $product = self::productFor($name, $isTpl ? null : $sumInsured);
+            if ($product === null) {
+                continue;
+            }
             $premium = (float) ($p['finalPremiumAmt'] ?? $p['premiumAmt'] ?? 0);
             $vat = (float) ($p['finalPremiumVat'] ?? round($premium * 0.05, 2));
             $covers = [];
@@ -154,7 +199,7 @@ final class AwnicMapper
                 covers: $covers,
                 insurerRef: $json['quoteNo'] ?? $p['quoteNo'] ?? null,
                 indicative: false,
-                raw: ['request_id' => $requestId, 'plan' => array_diff_key($p, ['covers' => 1])],
+                raw: ['request_id' => $requestId, 'product_code' => $product, 'plan' => array_diff_key($p, ['covers' => 1])],
             );
         }
 
@@ -196,6 +241,10 @@ final class AwnicMapper
         $parts = preg_split('/\s+/', trim($in->nameEn));
         $last = count($parts) > 1 ? array_pop($parts) : $parts[0];
         $start = new \DateTimeImmutable($in->policyStart);
+        $product = self::productFor($offer->planName, $offer->coverType === 'third_party' ? null : $offer->sumInsured);
+        if ($product === null) {
+            throw new MappingMissing("AWNIC has no product for plan \"{$offer->planName}\" at a vehicle value of ".($offer->sumInsured ?? 'unknown').'.');
+        }
         $covers = array_values(array_unique(array_merge(
             array_column(array_filter($offer->covers, fn ($c) => $c['type'] === 'mandatory'), 'code'),
             array_values(array_intersect($optionalCovers, array_column($offer->covers, 'code'))),
@@ -227,9 +276,9 @@ final class AwnicMapper
                 'paymentMode' => 'Online',
                 'planName' => mb_substr($offer->planName, 0, 50),
                 'policyStartDate' => self::date($start->format('Y-m-d')),
-                'policyEndDate' => self::date($start->modify('+1 year -1 day')->format('Y-m-d')),
-                // Product follows the chosen plan (PRODUCT_CODE master: 9012 Comp. Non Agency, 9017 TPL, 9018 Comp. Agency).
-                'productCode' => (string) (self::PRODUCT_BY_PLAN[strtoupper($offer->planName)] ?? $cfg['product_code']),
+                'policyEndDate' => self::date(self::policyEnd($start)->format('Y-m-d')),
+                // Product follows the plan and the vehicle value (9012 from AED 250,000, 9018 below, 9017 Third Party).
+                'productCode' => $product,
                 'quoteNo' => $partnerQuoteNo,
                 'quoteProcessBy' => mb_substr((string) $cfg['quote_process_by'], 0, 20),   // spec max 20
                 'paymentSuccessURL' => $cfg['success_url'],
